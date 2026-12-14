@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- List fields. A field whose key ends in `[*]`, such as a header that arrived as a list, can now be used in a query. It matches when any value in the list fits, and `!=`, `NOT CONTAINS`, `NONEOF`, `!~` and `IP NOT_IN_RANGE` match when no value does.
+- A position can be asked for too: `[0]`, `[1]` and so on. A plain value counts as position 0.
+- `toSql` uses `jsonb_path_query` for these fields, which needs Postgres 12 or later.
+
 ## 0.2.1
 
 - README: install with `npm install postgres-query-box`. It said the package was not on npm.

@@ -1,4 +1,4 @@
-import { LAT_A, LAT_B } from './engine.js'
+import { LAT_A, LAT_B, NOT_OF, LIST, fieldOf } from './engine.js'
 
 const OCT = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)'
 const V4 = `(${OCT}\\.){3}${OCT}`
@@ -27,13 +27,14 @@ const str = (s) => {
 }
 
 export function toSql(ast, schema) {
-  const segs = (field) => schema?.byPath?.[field]?.segs || field.split('.')
+  const segs = (field) => (schema?.byPath && fieldOf(schema, field)?.segs) || field.split('.')
   const path = (field, last) => {
     const s = segs(field).map(str)
     return `data${s.slice(0, -1).map((k) => `->${k}`).join('')}${last}${s[s.length - 1]}`
   }
-  const json = (field) => `NULLIF(${path(field, '->')},'null'::jsonb)`
-  const text = (field) => path(field, '->>')
+  const isList = (field) => LIST.test(field)
+  const json = (field) => `NULLIF(${isList(field) ? 'item' : path(field, '->')},'null'::jsonb)`
+  const text = (field) => (isList(field) ? "item #>> '{}'" : path(field, '->>'))
   const num = (field) => {
     if (field === '@latency') {
       const a = path(LAT_A, '->')
@@ -70,8 +71,23 @@ export function toSql(ast, schema) {
     return `${num(field)} ${SQL_OP[op]} ${numLit(n.val)}`
   }
 
+  const anyItem = (n) => {
+    const jsonPath = segs(n.field)
+      .map((k) => {
+        const at = k.match(/\[(\*|\d+)\]$/)?.[0] || ''
+        return `.${JSON.stringify(k.slice(0, k.length - at.length))}${at}`
+      })
+      .join('')
+    const some = (test) => `EXISTS (SELECT 1 FROM jsonb_path_query(data, ${str('$' + jsonPath)}) AS list(item) WHERE ${test})`
+    if (n.op === 'PRESENT') return some('TRUE')
+    if (n.op === 'ABSENT') return `NOT ${some('TRUE')}`
+    const op = NOT_OF[n.op] || n.op
+    const hit = some(cond({ ...n, op }))
+    return op === n.op ? hit : `(${some('TRUE')} AND NOT ${hit})`
+  }
+
   const one = (n) => {
-    if (n.k === 'cond') return cond(n)
+    if (n.k === 'cond') return isList(n.field) ? anyItem(n) : cond(n)
     if (n.k === 'group') return `(${one(n.x)})`
     if (n.k === 'not') return `NOT (${one(n.x)})`
     return n.items.map(one).join(` ${n.k.toUpperCase()} `)

@@ -308,7 +308,7 @@ export function tokenize(src) {
       continue
     }
     if (/[A-Za-z_]/.test(c)) {
-      const m = src.slice(i).match(/^[A-Za-z_](?:[A-Za-z0-9_.-]|\\\.)*/)[0]
+      const m = src.slice(i).match(/^[A-Za-z_](?:[A-Za-z0-9_.-]|\\\.|\[(?:\*|\d+)\])*/)[0]
       i += m.length
       const up = m.toUpperCase()
       if (KW.has(up)) out.push({ t: 'kw', v: up, s, e: i, raw: m })
@@ -439,12 +439,12 @@ export function parse(src, schema) {
       field = t.v.replace(/\\\./g, '.')
       fe = t.e
       p++
-      if (!schema.byPath[field]) {
+      if (!fieldOf(schema, field)) {
         const n = near(field, schema)
         errors.push({ s: t.s, e: t.e, msg: `${field} is not a field in this index`, near: n })
       }
     } else fail(t, t.t === 'kw' ? `${t.raw} needs a condition before it` : `Expected a field, found ${word(t)}`)
-    const f = field === '@latency' ? LAT_FIELD : schema.byPath[field]
+    const f = field === '@latency' ? LAT_FIELD : fieldOf(schema, field)
     const display = field === '@latency' ? 'Latency' : field
     const o = peek()
     if (!o && !f) throw errors.pop()
@@ -635,7 +635,26 @@ export function format(ast, name, pretty) {
   return ast ? one(ast) : ''
 }
 
+export const LIST = /\[(\*|\d+)\]/
+
+export function fieldOf(schema, path) {
+  const exact = schema.byPath[path]
+  const at = path.match(/\[\d+\]$/)?.[0]
+  if (exact || !at) return exact
+  const base = path.slice(0, -at.length)
+  const f = schema.byPath[base + '[*]'] || schema.byPath[base]
+  return f && { ...f, path, segs: [...f.segs.slice(0, -1), f.segs[f.segs.length - 1].replace('[*]', '') + at] }
+}
+
 export const get = (row, path) => {
+  const at = path.match(/\[(\*|\d+)\]$/)
+  if (!at) return walk(row, path)
+  const v = walk(row, path.slice(0, -at[0].length))
+  if (at[1] === '*') return v
+  return Array.isArray(v) ? v[at[1]] : at[1] === '0' ? v : undefined
+}
+
+const walk = (row, path) => {
   const segs = path.replace(/\\\./g, '.').split('.')
   let o = row
   let i = 0
@@ -661,6 +680,8 @@ const inRanges = (v, vals) => {
   })
 }
 
+export const NOT_OF = { '!=': '==', '!~': '~', '!~*': '~*', 'NOT CONTAINS': 'CONTAINS', NONEOF: 'ANYONE', 'IP NOT_IN_RANGE': 'IP IN_RANGE' }
+
 function test(n, row) {
   if (n.k === 'group') return test(n.x, row)
   if (n.k === 'not') {
@@ -684,6 +705,15 @@ function test(n, row) {
       if (r === null) unknown = true
     }
     return unknown ? null : false
+  }
+  if (LIST.test(n.field)) {
+    const found = get(row, n.field)
+    const list = (Array.isArray(found) ? found : [found]).filter((e) => e !== undefined)
+    if (n.op === 'ABSENT') return !list.length
+    if (!list.length) return n.op === 'PRESENT' ? false : null
+    const op = NOT_OF[n.op] || n.op
+    const hit = list.some((e) => test({ ...n, field: 'item', op }, { item: e }) === true)
+    return op === n.op ? hit : !hit
   }
   let v
   if (n.field === '@latency') {
@@ -754,7 +784,7 @@ export function context(src, caret, schema) {
       if (kw === 'NOT') continue
       if (t.v === '(' && t.t === 'punct') depth++
       else if (kw === 'LATENCY') (field = LAT_FIELD), (st = 'op')
-      else if (t.t === 'word') (field = schema.byPath[t.v.replace(/\\\./g, '.')] || { path: t.v, type: null }), (st = 'op')
+      else if (t.t === 'word') (field = fieldOf(schema, t.v.replace(/\\\./g, '.')) || { path: t.v, type: null }), (st = 'op')
       else st = 'bad'
     } else if (st === 'op') {
       if (t.t === 'minus') st = 'lat2'
@@ -789,7 +819,7 @@ export function context(src, caret, schema) {
     }
   }
   let to = caret
-  const tail = src.slice(caret).match(/^(?:[A-Za-z0-9_.-]|\\\.)+/)
+  const tail = src.slice(caret).match(/^(?:[A-Za-z0-9_.-]|\\\.|\[(?:\*|\d+)\])+/)
   if (part && part.t !== 'str' && tail) to += tail[0].length
   if (part && part.t === 'str') {
     const m = src.slice(caret).match(/^(?:[^"\\\n]|\\.)*"/)
@@ -972,7 +1002,7 @@ export function toTree(ast) {
 
 export function fromTree(root, schema) {
   const quoted = (field) => {
-    const f = field === '@latency' ? LAT_FIELD : schema.byPath[field]
+    const f = field === '@latency' ? LAT_FIELD : fieldOf(schema, field)
     return !f || (f.type !== 'number' && f.type !== 'boolean' && f.type !== 'latency')
   }
   const cond = (c) => {

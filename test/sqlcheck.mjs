@@ -5,7 +5,7 @@ import { toSql } from '../src/core/sql.js'
 import { makeRows, SAVED } from './rows.js'
 
 const rows = makeRows()
-const schema = buildSchema(rows)
+const schema = buildSchema([...rows, { data: { request: { headerParams: { 'Accept[*]': 'text/html' } } }, metadata: {} }])
 const X = 'data.request.headerParams.x-envoy-external-address'
 const src = readFileSync(new URL('./qcheck.mjs', import.meta.url), 'utf8')
 const good = new Function('X', 'SAVED', 'return ' + src.slice(src.indexOf('const good = [') + 13, src.indexOf('\n]\n') + 2))(X, SAVED)
@@ -13,6 +13,9 @@ const good = new Function('X', 'SAVED', 'return ' + src.slice(src.indexOf('const
 const base = rows[0]
 const odd = (id, request, response, metadata) => ({ ...base, id, data: { ...base.data, request: { ...base.data.request, ...request }, response: { ...base.data.response, ...response } }, metadata: { ...base.metadata, ...metadata } })
 const hdr = (v) => ({ headerParams: { ...base.data.request.headerParams, 'x-envoy-external-address': v } })
+const L = 'data.request.headerParams.Accept[*]'
+const I = (n) => L.replace('*', n)
+const list = (v) => ({ headerParams: { ...base.data.request.headerParams, Accept: v } })
 const adv = [
   odd('adv-quote', { path: "/it's/a\\b?%_", ...hdr('not-an-ip') }, { statusCode: null }, {}),
   odd('adv-types', { port: '443', verb: null, ...hdr('999.1.1.1') }, { statusCode: 500 }, { requestTimestamp: '1', responseTimestamp: '5000' }),
@@ -20,7 +23,11 @@ const adv = [
   odd('adv-badv6', { ...hdr('1:2:3:4:5:6:7:8:9') }, {}, {}),
   odd('adv-mapped', { ...hdr('::ffff:10.0.0.1') }, {}, {}),
   odd('adv-mapped-hex', { ...hdr('::FFFF:c0a8:0101') }, {}, {}),
-  odd('adv-obj', { verb: { a: 1 }, ...hdr(null) }, {}, { requestTimestamp: null })
+  odd('adv-obj', { verb: { a: 1 }, ...hdr(null) }, {}, { requestTimestamp: null }),
+  odd('adv-list', list(['text/html', "it's", '42']), {}, {}),
+  odd('adv-list-one', list(['text/html']), {}, {}),
+  odd('adv-list-empty', list([]), {}, {}),
+  odd('adv-list-plain', list('application/json'), {}, {})
 ]
 const all = [...rows, ...adv]
 
@@ -47,7 +54,25 @@ const extra = [
   `${X} IP IN_RANGE "2001:db8::0-2001:db8::ff"`,
   `${X} == "not-an-ip"`,
   `${X} ABSENT`,
-  `data.request.port < ${'9'.repeat(400)}`
+  `data.request.port < ${'9'.repeat(400)}`,
+  `${L} PRESENT`,
+  `${L} ABSENT`,
+  `${L} == "it's"`,
+  `${L} != "text/html"`,
+  `${L} CONTAINS "json"`,
+  `${L} NOT CONTAINS "html"`,
+  `${L} ~ "^text/"`,
+  `${L} !~ "^text/"`,
+  `${L} ANYONE ["42", "application/json"]`,
+  `${L} NONEOF ["42", "application/json"]`,
+  `${I(0)} == "text/html"`,
+  `${I(1)} == "it's"`,
+  `${I(1)} != "it's"`,
+  `${I(1)} PRESENT`,
+  `${I(1)} ABSENT`,
+  `${I(0)} CONTAINS "json"`,
+  `${I(2)} ~ "^4"`,
+  `${I(2)} ANYONE ["42"]`
 ]
 
 const q = (s) => "'" + s.replace(/'/g, "''") + "'"

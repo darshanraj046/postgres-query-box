@@ -10,6 +10,7 @@ import {
   buildSchema,
   context,
   evaluate,
+  fieldOf,
   format,
   fromTree,
   ipToBig,
@@ -23,7 +24,7 @@ import {
   toTree,
   tokenize,
   validate
-} from "./chunk-DPPSJ2RL.js";
+} from "./chunk-LGJRWIKW.js";
 
 // src/react/PostgresQueryBox.jsx
 import { forwardRef, useEffect as useEffect4, useImperativeHandle, useRef as useRef4, useState as useState4 } from "react";
@@ -75,7 +76,7 @@ var INPUT = "h-7 min-w-0 rounded-md border border-stroke-subsection bg-transpare
 var ACT = "grid h-7 w-7 place-items-center rounded text-icon-default hover:bg-surface-hover-l1-hover";
 var typeOf = (field, schema) => {
   var _a;
-  return field === "@latency" ? "latency" : ((_a = schema.byPath[field]) == null ? void 0 : _a.type) || "string";
+  return field === "@latency" ? "latency" : ((_a = fieldOf(schema, field)) == null ? void 0 : _a.type) || "string";
 };
 var update = (g, id, fn) => ({ ...g, items: g.items.map((x) => x.id === id ? fn(x) : x.kind === "group" ? update(x, id, fn) : x) });
 var remove = (g, id) => ({ ...g, items: g.items.filter((x) => x.id !== id).map((x) => x.kind === "group" ? remove(x, id) : x) });
@@ -165,7 +166,7 @@ function FieldPicker({ value, schema, onPick, autoOpen, placeholder = "Add field
           ] }),
           g === "Common" ? list.map((c) => {
             var _a;
-            const Icon = TYPE_ICON[c.path === "@latency" ? "latency" : (_a = schema.byPath[c.path]) == null ? void 0 : _a.type] || P.TextT;
+            const Icon = TYPE_ICON[c.path === "@latency" ? "latency" : (_a = fieldOf(schema, c.path)) == null ? void 0 : _a.type] || P.TextT;
             return /* @__PURE__ */ jsxs("button", { onClick: () => pick(c.path), className: "flex w-full items-center gap-2 px-2.5 py-1 text-left hover:bg-surface-hover-l1-hover", children: [
               /* @__PURE__ */ jsx(Icon, { size: 12, className: "shrink-0 text-icon-subtle" }),
               /* @__PURE__ */ jsx("span", { className: "min-w-0 flex-1 truncate font-mono text-code-editor-small text-text-default-regular", children: c.path === "@latency" ? LATENCY : c.path }),

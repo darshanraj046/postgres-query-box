@@ -355,7 +355,7 @@ function tokenize(src) {
       continue;
     }
     if (/[A-Za-z_]/.test(c)) {
-      const m = src.slice(i).match(/^[A-Za-z_](?:[A-Za-z0-9_.-]|\\\.)*/)[0];
+      const m = src.slice(i).match(/^[A-Za-z_](?:[A-Za-z0-9_.-]|\\\.|\[(?:\*|\d+)\])*/)[0];
       i += m.length;
       const up = m.toUpperCase();
       if (KW.has(up)) out.push({ t: "kw", v: up, s, e: i, raw: m });
@@ -480,12 +480,12 @@ function parse(src, schema) {
       field = t.v.replace(/\\\./g, ".");
       fe = t.e;
       p++;
-      if (!schema.byPath[field]) {
+      if (!fieldOf(schema, field)) {
         const n = near(field, schema);
         errors.push({ s: t.s, e: t.e, msg: `${field} is not a field in this index`, near: n });
       }
     } else fail(t, t.t === "kw" ? `${t.raw} needs a condition before it` : `Expected a field, found ${word(t)}`);
-    const f = field === "@latency" ? LAT_FIELD : schema.byPath[field];
+    const f = field === "@latency" ? LAT_FIELD : fieldOf(schema, field);
     const display = field === "@latency" ? "Latency" : field;
     const o = peek();
     if (!o && !f) throw errors.pop();
@@ -672,7 +672,24 @@ function format(ast, name, pretty) {
   };
   return ast ? one(ast) : "";
 }
+var LIST = /\[(\*|\d+)\]/;
+function fieldOf(schema, path) {
+  var _a;
+  const exact = schema.byPath[path];
+  const at = (_a = path.match(/\[\d+\]$/)) == null ? void 0 : _a[0];
+  if (exact || !at) return exact;
+  const base = path.slice(0, -at.length);
+  const f = schema.byPath[base + "[*]"] || schema.byPath[base];
+  return f && { ...f, path, segs: [...f.segs.slice(0, -1), f.segs[f.segs.length - 1].replace("[*]", "") + at] };
+}
 var get = (row, path) => {
+  const at = path.match(/\[(\*|\d+)\]$/);
+  if (!at) return walk(row, path);
+  const v = walk(row, path.slice(0, -at[0].length));
+  if (at[1] === "*") return v;
+  return Array.isArray(v) ? v[at[1]] : at[1] === "0" ? v : void 0;
+};
+var walk = (row, path) => {
   const segs = path.replace(/\\\./g, ".").split(".");
   let o = row;
   let i = 0;
@@ -695,6 +712,7 @@ var inRanges = (v, vals) => {
     return r && r.v === ip.v && ip.n >= r.lo && ip.n <= r.hi;
   });
 };
+var NOT_OF = { "!=": "==", "!~": "~", "!~*": "~*", "NOT CONTAINS": "CONTAINS", NONEOF: "ANYONE", "IP NOT_IN_RANGE": "IP IN_RANGE" };
 function test(n, row) {
   if (n.k === "group") return test(n.x, row);
   if (n.k === "not") {
@@ -718,6 +736,15 @@ function test(n, row) {
       if (r === null) unknown = true;
     }
     return unknown ? null : false;
+  }
+  if (LIST.test(n.field)) {
+    const found = get(row, n.field);
+    const list = (Array.isArray(found) ? found : [found]).filter((e) => e !== void 0);
+    if (n.op === "ABSENT") return !list.length;
+    if (!list.length) return n.op === "PRESENT" ? false : null;
+    const op = NOT_OF[n.op] || n.op;
+    const hit = list.some((e) => test({ ...n, field: "item", op }, { item: e }) === true);
+    return op === n.op ? hit : !hit;
   }
   let v;
   if (n.field === "@latency") {
@@ -786,7 +813,7 @@ function context(src, caret, schema) {
       if (kw === "NOT") continue;
       if (t.v === "(" && t.t === "punct") depth++;
       else if (kw === "LATENCY") field = LAT_FIELD, st = "op";
-      else if (t.t === "word") field = schema.byPath[t.v.replace(/\\\./g, ".")] || { path: t.v, type: null }, st = "op";
+      else if (t.t === "word") field = fieldOf(schema, t.v.replace(/\\\./g, ".")) || { path: t.v, type: null }, st = "op";
       else st = "bad";
     } else if (st === "op") {
       if (t.t === "minus") st = "lat2";
@@ -821,7 +848,7 @@ function context(src, caret, schema) {
     }
   }
   let to = caret;
-  const tail = src.slice(caret).match(/^(?:[A-Za-z0-9_.-]|\\\.)+/);
+  const tail = src.slice(caret).match(/^(?:[A-Za-z0-9_.-]|\\\.|\[(?:\*|\d+)\])+/);
   if (part && part.t !== "str" && tail) to += tail[0].length;
   if (part && part.t === "str") {
     const m = src.slice(caret).match(/^(?:[^"\\\n]|\\.)*"/);
@@ -991,7 +1018,7 @@ function toTree(ast) {
 }
 function fromTree(root, schema) {
   const quoted = (field) => {
-    const f = field === "@latency" ? LAT_FIELD : schema.byPath[field];
+    const f = field === "@latency" ? LAT_FIELD : fieldOf(schema, field);
     return !f || f.type !== "number" && f.type !== "boolean" && f.type !== "latency";
   };
   const cond = (c) => {
@@ -1067,7 +1094,7 @@ var INPUT = "h-7 min-w-0 rounded-md border border-stroke-subsection bg-transpare
 var ACT = "grid h-7 w-7 place-items-center rounded text-icon-default hover:bg-surface-hover-l1-hover";
 var typeOf = (field, schema) => {
   var _a;
-  return field === "@latency" ? "latency" : ((_a = schema.byPath[field]) == null ? void 0 : _a.type) || "string";
+  return field === "@latency" ? "latency" : ((_a = fieldOf(schema, field)) == null ? void 0 : _a.type) || "string";
 };
 var update = (g, id, fn) => ({ ...g, items: g.items.map((x) => x.id === id ? fn(x) : x.kind === "group" ? update(x, id, fn) : x) });
 var remove = (g, id) => ({ ...g, items: g.items.filter((x) => x.id !== id).map((x) => x.kind === "group" ? remove(x, id) : x) });
@@ -1157,7 +1184,7 @@ function FieldPicker({ value, schema, onPick, autoOpen, placeholder = "Add field
           ] }),
           g === "Common" ? list.map((c) => {
             var _a;
-            const Icon = TYPE_ICON[c.path === "@latency" ? "latency" : (_a = schema.byPath[c.path]) == null ? void 0 : _a.type] || P.TextT;
+            const Icon = TYPE_ICON[c.path === "@latency" ? "latency" : (_a = fieldOf(schema, c.path)) == null ? void 0 : _a.type] || P.TextT;
             return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", { onClick: () => pick(c.path), className: "flex w-full items-center gap-2 px-2.5 py-1 text-left hover:bg-surface-hover-l1-hover", children: [
               /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { size: 12, className: "shrink-0 text-icon-subtle" }),
               /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "min-w-0 flex-1 truncate font-mono text-code-editor-small text-text-default-regular", children: c.path === "@latency" ? LATENCY : c.path }),
@@ -1507,8 +1534,8 @@ function Builder({ text, schema, onApply, onCancel }) {
   const clean = parsed && !parsed.errors.length ? format(parsed.ast) : out;
   const incomplete = (0, import_react.useMemo)(() => {
     let n = 0;
-    const walk = (g) => g.items.forEach((x) => x.kind === "group" ? walk(x) : x.field && !isComplete(x) && n++);
-    walk(root);
+    const walk2 = (g) => g.items.forEach((x) => x.kind === "group" ? walk2(x) : x.field && !isComplete(x) && n++);
+    walk2(root);
     return n;
   }, [root]);
   const error = (_a = parsed == null ? void 0 : parsed.errors[0]) == null ? void 0 : _a.msg;
@@ -2335,15 +2362,16 @@ var str = (s) => {
 };
 function toSql(ast, schema) {
   const segs = (field) => {
-    var _a, _b;
-    return ((_b = (_a = schema == null ? void 0 : schema.byPath) == null ? void 0 : _a[field]) == null ? void 0 : _b.segs) || field.split(".");
+    var _a;
+    return (schema == null ? void 0 : schema.byPath) && ((_a = fieldOf(schema, field)) == null ? void 0 : _a.segs) || field.split(".");
   };
   const path = (field, last) => {
     const s = segs(field).map(str);
     return `data${s.slice(0, -1).map((k) => `->${k}`).join("")}${last}${s[s.length - 1]}`;
   };
-  const json = (field) => `NULLIF(${path(field, "->")},'null'::jsonb)`;
-  const text = (field) => path(field, "->>");
+  const isList = (field) => LIST.test(field);
+  const json = (field) => `NULLIF(${isList(field) ? "item" : path(field, "->")},'null'::jsonb)`;
+  const text = (field) => isList(field) ? "item #>> '{}'" : path(field, "->>");
   const num = (field) => {
     if (field === "@latency") {
       const a = path(LAT_A, "->");
@@ -2378,8 +2406,21 @@ function toSql(ast, schema) {
     if (op === "==" || op === "!=") return `${json(field)} ${SQL_OP[op]} ${jv(n.val)}`;
     return `${num(field)} ${SQL_OP[op]} ${numLit(n.val)}`;
   };
+  const anyItem = (n) => {
+    const jsonPath = segs(n.field).map((k) => {
+      var _a;
+      const at = ((_a = k.match(/\[(\*|\d+)\]$/)) == null ? void 0 : _a[0]) || "";
+      return `.${JSON.stringify(k.slice(0, k.length - at.length))}${at}`;
+    }).join("");
+    const some = (test2) => `EXISTS (SELECT 1 FROM jsonb_path_query(data, ${str("$" + jsonPath)}) AS list(item) WHERE ${test2})`;
+    if (n.op === "PRESENT") return some("TRUE");
+    if (n.op === "ABSENT") return `NOT ${some("TRUE")}`;
+    const op = NOT_OF[n.op] || n.op;
+    const hit = some(cond({ ...n, op }));
+    return op === n.op ? hit : `(${some("TRUE")} AND NOT ${hit})`;
+  };
   const one = (n) => {
-    if (n.k === "cond") return cond(n);
+    if (n.k === "cond") return isList(n.field) ? anyItem(n) : cond(n);
     if (n.k === "group") return `(${one(n.x)})`;
     if (n.k === "not") return `NOT (${one(n.x)})`;
     return n.items.map(one).join(` ${n.k.toUpperCase()} `);

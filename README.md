@@ -102,6 +102,8 @@ A saved query is `{ id, name, query, pinned }`. Clicking one loads it into the b
 | Text | `data.request.path CONTAINS "/health"`, `... NOT CONTAINS "/ping"` |
 | Pattern | `data.request.path ~ "^/api/v1/.*"`, `~*` ignores case, `!~` and `!~*` negate |
 | Field exists | `data.request.headerParams.x-apikey PRESENT`, `... ABSENT` |
+| Any value in a list | `data.request.headerParams.Accept[*] CONTAINS "json"` |
+| One position in a list | `data.request.headerParams.Accept[0] == "text/html"` |
 | Latency in ms | `(metadata.responseTimestamp - metadata.requestTimestamp) > 2000` |
 | IP address | `metadata.clientIp IP IN_RANGE "10.0.0.0/8"`, `... NOT_IN_RANGE ["10.0.0.0/8", "192.168.0.0/16"]` |
 

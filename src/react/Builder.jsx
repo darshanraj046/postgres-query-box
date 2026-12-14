@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as P from '@phosphor-icons/react'
-import { parse, format, toTree, fromTree, newCond, isComplete, arity, opsFor, OP_INFO, BUILD_OPS, LATENCY, LAT_FIELD, METHODS, STATUS_CODES, TYPE_LABEL } from '../core/engine.js'
+import { fieldOf, parse, format, toTree, fromTree, newCond, isComplete, arity, opsFor, OP_INFO, BUILD_OPS, LATENCY, LAT_FIELD, METHODS, STATUS_CODES, TYPE_LABEL } from '../core/engine.js'
 import { paint } from './QueryBox.jsx'
 import { valueStyle } from './colors.js'
 
@@ -29,7 +29,7 @@ const CATALOG = { 'data.request.verb': METHODS, 'data.response.statusCode': STAT
 const INPUT = 'h-7 min-w-0 rounded-md border border-stroke-subsection bg-transparent px-1.5 hover:border-stroke-section font-mono text-code-editor-small text-text-default-regular outline-none placeholder:font-sans placeholder:text-text-default-disabled focus:border-stroke-active'
 const ACT = 'grid h-7 w-7 place-items-center rounded text-icon-default hover:bg-surface-hover-l1-hover'
 
-const typeOf = (field, schema) => (field === '@latency' ? 'latency' : schema.byPath[field]?.type || 'string')
+const typeOf = (field, schema) => (field === '@latency' ? 'latency' : fieldOf(schema, field)?.type || 'string')
 
 const update = (g, id, fn) => ({ ...g, items: g.items.map((x) => (x.id === id ? fn(x) : x.kind === 'group' ? update(x, id, fn) : x)) })
 const remove = (g, id) => ({ ...g, items: g.items.filter((x) => x.id !== id).map((x) => (x.kind === 'group' ? remove(x, id) : x)) })
@@ -122,7 +122,7 @@ function FieldPicker({ value, schema, onPick, autoOpen, placeholder = 'Add field
                   </p>
                   {g === 'Common'
                     ? list.map((c) => {
-                        const Icon = TYPE_ICON[c.path === '@latency' ? 'latency' : schema.byPath[c.path]?.type] || P.TextT
+                        const Icon = TYPE_ICON[c.path === '@latency' ? 'latency' : fieldOf(schema, c.path)?.type] || P.TextT
                         return (
                           <button key={c.path} onClick={() => pick(c.path)} className="flex w-full items-center gap-2 px-2.5 py-1 text-left hover:bg-surface-hover-l1-hover">
                             <Icon size={12} className="shrink-0 text-icon-subtle" />
