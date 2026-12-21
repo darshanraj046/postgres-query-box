@@ -128,7 +128,7 @@ function FieldPicker({ value, schema, onPick, autoOpen, placeholder = "Add field
   const [q, setQ] = useState("");
   const x = q.trim().toLowerCase();
   const common = [...schema.fields.filter((f) => f.group === "Common").map((f) => ({ path: f.path, hint: HINT[f.path] || "" })), { path: "@latency", hint: "Latency in ms" }].filter((c) => !x || (c.path === "@latency" ? LATENCY : c.path).toLowerCase().includes(x) || c.hint.toLowerCase().includes(x));
-  const all = schema.fields.filter((f) => f.group !== "Common" && (!x || f.path.toLowerCase().includes(x))).slice(0, 80);
+  const all = schema.fields.filter((f) => f.group !== "Common" && (!x || f.path.toLowerCase().includes(x)));
   const pick = (p) => {
     onPick(p);
     setOpen(false);
@@ -395,7 +395,7 @@ function RowActions({ item, depth, parentJoin, onRoot }) {
   const [open, setOpen] = useState(false);
   const row = "flex h-8 w-full items-center gap-2 px-2.5 text-left text-interface-body-s-normal text-text-default-regular hover:bg-surface-hover-l1-hover";
   return /* @__PURE__ */ jsxs("span", { className: "flex shrink-0 items-center", children: [
-    depth < 2 && item.kind === "cond" && /* @__PURE__ */ jsx("button", { onClick: () => onRoot((r) => update(r, item.id, (c) => ({ kind: "group", id: newCond().id, join: parentJoin === "AND" ? "OR" : "AND", not: false, items: [c, newCond()] }))), "data-pqb-tip": "Branch", "aria-label": "Branch from this condition", className: ACT, children: /* @__PURE__ */ jsx(P.TreeView, { size: 14 }) }),
+    item.kind === "cond" && /* @__PURE__ */ jsx("button", { onClick: () => onRoot((r) => update(r, item.id, (c) => ({ kind: "group", id: newCond().id, join: parentJoin === "AND" ? "OR" : "AND", not: false, items: [c, newCond()] }))), "data-pqb-tip": "Branch", "aria-label": "Branch from this condition", className: ACT, children: /* @__PURE__ */ jsx(P.TreeView, { size: 14 }) }),
     /* @__PURE__ */ jsx("button", { onClick: () => onRoot((r) => tidy(remove(r, item.id), true)), "data-pqb-tip": item.kind === "group" ? "Remove group" : "Remove condition", "aria-label": "Remove", className: `${ACT} hover:text-text-color-red`, children: /* @__PURE__ */ jsx(P.Trash, { size: 14 }) }),
     /* @__PURE__ */ jsxs("span", { className: "relative", children: [
       /* @__PURE__ */ jsx("button", { ref: btn, onClick: () => setOpen(!open), "aria-expanded": open, "aria-label": "More", "data-pqb-tip": "More", className: ACT, children: /* @__PURE__ */ jsx(P.DotsThreeVertical, { size: 16, weight: "bold" }) }),

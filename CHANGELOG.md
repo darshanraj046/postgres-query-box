@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Advanced filter: the field picker lists every matching field (it stopped at 80), and a condition can be grouped at any depth (it stopped at two levels).
+
 ## 0.3.0
 
 - List fields. A field whose key ends in `[*]`, such as a header that arrived as a list, can now be used in a query. It matches when any value in the list fits, and `!=`, `NOT CONTAINS`, `NONEOF`, `!~` and `IP NOT_IN_RANGE` match when no value does.
